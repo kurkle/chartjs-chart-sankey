@@ -62,10 +62,6 @@ const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 async function frames(count) {
   for (let i = 0; i < count; i++) await frame()
 }
-async function untilIdle(chart) {
-  for (let i = 0; i < 600 && animator.running(chart); i++) await frame()
-  expect(animator.running(chart)).toBe(false)
-}
 
 function setAlign(chart, nodeAlign) {
   chart.data.datasets[0].nodeAlign = nodeAlign
@@ -204,41 +200,67 @@ describe('nodes that are placed at once', () => {
 })
 
 describe('an update during a tween', () => {
-  it('goes on to the rectangles of a second nodeAlign change', async () => {
+  // The tweens read `Date.now()` when they start and when they tick, so the
+  // clock is frozen and moved by hand: `advance` steps the animator to a known
+  // point instead of waiting for frames. Every tween started while the clock
+  // stands still starts at the same millisecond, nodes and flows alike.
+  let clock
+  // Chart.js starts its frame loop only when none is pending. A frame left over
+  // from the previous test would leave `animator.running` false, so let it pass.
+  beforeEach(async () => {
+    await frames(2)
+    clock = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function advance(ms) {
+    clock += ms
+    animator._update(clock)
+  }
+
+  it('goes on to the rectangles of a second nodeAlign change', () => {
     const chart = settled({ animation: { duration: 200 } })
     setAlign(chart, 'end')
     chart.update()
-    await frames(3)
+    advance(50)
     setAlign(chart, 'start')
     chart.update()
 
     expect(final(chart)).toEqual(rects(chart))
-    await untilIdle(chart)
+    advance(1000)
+    advance(1) // the pass that drops the tweens that have ended
+    expect(animator.running(chart)).toBe(false)
     expect(current(chart)).toEqual(rects(chart))
     expect(flowsNow(chart)).toEqual(flowTargets(chart))
   })
 
   // Chart.js applies a resize during a tween at the next frame, and retargets
   // the running tween instead of snapping it.
-  it('goes on to the rectangles of a resize, nodes and flows together', async () => {
+  it('goes on to the rectangles of a resize, nodes and flows together', () => {
     const chart = settled({ animation: { duration: 300 } })
     setAlign(chart, 'end')
     chart.update()
-    await frames(3)
+    advance(50)
     chart.resize(500, 300)
-    await frames(2)
+    advance(50)
     expect(chart.width).toBe(500)
+    advance(50)
 
-    // Still moving, and the first flow (S1 -> M1) still touches both its nodes:
-    // within a pixel, as the tweens of a node and of a flow are started in
-    // separate calls, which can fall a millisecond apart.
+    // Still moving, and the first flow (S1 -> M1) touches both its nodes: the
+    // tweens of a node and of a flow start at the same time and run alike.
     const [flow] = meta(chart).data
     const now = current(chart)
+    expect(animator.running(chart)).toBe(true)
     expect(now).not.toEqual(rects(chart))
-    expect(Math.abs(flow.y - now.S1.y)).toBeLessThan(1)
-    expect(Math.abs(flow.y2 - now.M1.y)).toBeLessThan(1)
+    expect(flow.y).toBeCloseTo(now.S1.y, 6)
+    expect(flow.y2).toBeCloseTo(now.M1.y, 6)
 
-    await untilIdle(chart)
+    advance(1000)
+    advance(1) // the pass that drops the tweens that have ended
+    expect(animator.running(chart)).toBe(false)
     expect(current(chart)).toEqual(rects(chart))
     expect(flowsNow(chart)).toEqual(flowTargets(chart))
   })
@@ -263,15 +285,15 @@ describe('an update during a tween', () => {
       ['nodes', current, rects],
       ['flows', flowsNow, flowTargets],
     ]) {
-      it(`ends the ${what} at ${name}`, async () => {
+      it(`ends the ${what} at ${name}`, () => {
         const chart = settled()
         setAlign(chart, 'end')
         chart.update()
-        await frames(3)
+        advance(50)
         change(chart)
         expect(now(chart)).toEqual(target(chart))
         // The tween that ran before must not write its old target over them.
-        await frames(3)
+        advance(50)
         expect(now(chart)).toEqual(target(chart))
         chart.stop()
       })
