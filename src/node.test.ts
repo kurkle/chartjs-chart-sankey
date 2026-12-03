@@ -106,6 +106,14 @@ describe('NodeElement', () => {
     })
   })
 
+  describe('tooltipPosition', () => {
+    it('is the centre of the bar as it is drawn, or at its final place when asked', () => {
+      const node = createMovingNode()
+      expect(node.tooltipPosition()).toEqual({ x: 105, y: 70 })
+      expect(node.tooltipPosition(true)).toEqual({ x: 310, y: 530 })
+    })
+  })
+
   describe('draw', () => {
     it('fills the bar with the colour of the node and strokes its border', () => {
       const ctx = createContext()

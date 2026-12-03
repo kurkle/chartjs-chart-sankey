@@ -22,7 +22,7 @@ Chart.register({
   },
 })
 
-export const globals = { Chart, Utils, helpers }
+export const globals = { Chart, NodeElement, Utils, helpers }
 
 export function createChart(canvas, config) {
   return new Chart(canvas, config)
