@@ -28,6 +28,11 @@ export default class NodeElement extends Element<NodeProps, NodeOptions> {
     return { x: x + width / 2, y: y + height / 2 }
   }
 
+  /** Where the tooltip of the node points: the middle of the bar, as it is drawn. */
+  override tooltipPosition(useFinalPosition = false) {
+    return this.getCenterPoint(useFinalPosition)
+  }
+
   draw(ctx: CanvasRenderingContext2D) {
     const { borderColor, borderWidth } = this.options
     const { height, width, x, y } = this

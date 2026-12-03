@@ -1,5 +1,6 @@
 import type { Chart, ChartEvent, InteractionItem, InteractionModeFunction } from 'chart.js'
 import type Flow from './flow.js'
+import type NodeElement from './node.js'
 
 import { Interaction } from 'chart.js'
 import { getRelativePosition } from 'chart.js/helpers'
@@ -9,7 +10,10 @@ import { getRelativePosition } from 'chart.js/helpers'
  * mouse, the one whose band is nearest to it. A thin flow is hit within a pixel and a
  * half of its center line, so the areas of two flows can overlap; `nearest` would compare
  * the centers of the flows, and could give a point on a thick flow to a thin one beside it.
- * Without `intersect`, or with other charts mixed in, it is Chart.js's `nearest`.
+ * Where no flow is hit, the bar of a node is found, as an item whose index is the number
+ * of rows plus the place of the node in `meta.nodes`: `meta.data` is tied to the rows,
+ * so the nodes cannot be in it. Without `intersect`, or with other charts mixed in, it
+ * is Chart.js's `nearest`.
  */
 export const sankeyMode: InteractionModeFunction = (
   chart: Chart,
@@ -38,7 +42,14 @@ export const sankeyMode: InteractionModeFunction = (
       }
     })
   }
-  return best ? [best] : []
+  if (best) return [best]
+  for (const meta of metas) {
+    const nodes = ((meta as unknown as { nodes?: NodeElement[] }).nodes ?? []) as NodeElement[]
+    const i = nodes.findIndex((node) => node.inRange(x, y, !!useFinalPosition))
+    if (i >= 0)
+      return [{ datasetIndex: meta.index, element: nodes[i], index: meta.data.length + i }]
+  }
+  return []
 }
 
 /** Makes `'sankey'` a mode Chart.js knows. */

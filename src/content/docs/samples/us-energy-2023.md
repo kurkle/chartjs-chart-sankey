@@ -82,7 +82,10 @@ const flowColor = (context) => {
   return `${colors[colorKey]}99`
 }
 const tooltipLabel = (context) =>
-  `${context.raw.from} → ${context.raw.to}: ${context.raw.flow} quads`
+  // a node has no row: the tooltip of a node shows its label and its total
+  context.element instanceof NodeElement
+    ? `${context.label}: ${context.formattedValue} quads`
+    : `${context.raw.from} → ${context.raw.to}: ${context.raw.flow} quads`
 // </block:helpers>
 
 // <block:config:0>

@@ -1,4 +1,4 @@
-import type { ActiveElement, ChartMeta } from 'chart.js'
+import type { ActiveElement, ChartMeta, Color, Element } from 'chart.js'
 import type Flow from './flow.js'
 import type { Geometry } from './lib/geometry.js'
 import type { Plan, PlanLink } from './lib/topology.js'
@@ -82,6 +82,13 @@ function parseFlow(link: PlanLink, orientation: SankeyOrientation): SankeyParsed
     x: vertical ? 0 : fromColumn,
     y: vertical ? fromColumn : 0,
   }
+}
+
+/** The value of a node in its tooltip: one number when one side is empty or both are equal. */
+export function formatNodeValue(inflow: number, outflow: number) {
+  const round = (n: number) => String(+n.toPrecision(12))
+  if (inflow === 0 || outflow === 0 || inflow === outflow) return round(inflow || outflow)
+  return `${round(inflow)} in, ${round(outflow)} out`
 }
 
 function resolveNodeGap(
@@ -242,6 +249,9 @@ export default class SankeyController extends DatasetController {
       tooltip: {
         callbacks: {
           label(context: any) {
+            if (context.element instanceof NodeElement) {
+              return `${context.label}: ${context.formattedValue}`
+            }
             const parsedCustom = context.parsed._custom
             return `${parsedCustom.from.key} -> ${parsedCustom.to.key}: ${parsedCustom.flow}`
           },
@@ -619,28 +629,74 @@ export default class SankeyController extends DatasetController {
     this._drawLabels(nodes)
   }
 
-  /** Writes the colour of every node from its flows, the hovered ones last. */
-  private _colorNodes(data: Flow[]) {
-    const active: Flow[] = []
-    for (let i = 0, ilen = data.length; i < ilen; ++i) {
-      const flow = data[i] /* Flow at index i */
-      if (!flow.from || !flow.to) {
-        continue
-      }
-      flow.from.color = flow.options.colorFrom
-      flow.to.color = flow.options.colorTo
-      if (flow.active) {
-        active.push(flow)
-      }
+  /**
+   * The colour of every node by key, from its flows: the target colour of the
+   * flows into it and the source colour of those out of it, the last flow
+   * winning, and the hovered flows after all the others.
+   */
+  private _nodeColors(data: Flow[]) {
+    const colors = new Map<string, Color>()
+    const paint = (flow: Flow) => {
+      if (!flow.from || !flow.to) return
+      colors.set(flow.from.key, flow.options.colorFrom)
+      colors.set(flow.to.key, flow.options.colorTo)
     }
-
+    for (const flow of data) paint(flow)
     // Make sure nodes connected to hovered flows are using hover colors.
-    for (const flow of active) {
-      if (!flow.from || !flow.to) {
-        continue
-      }
-      flow.from.color = flow.options.colorFrom
-      flow.to.color = flow.options.colorTo
+    for (const flow of data) if (flow.active) paint(flow)
+    return colors
+  }
+
+  /** Writes the colour of every node onto its node, for the bars to be filled with. */
+  private _colorNodes(data: Flow[]) {
+    const colors = this._nodeColors(data)
+    for (const element of this._nodeElements()) {
+      const color = element.node && colors.get(element.node.key)
+      if (color !== undefined && element.node) element.node.color = color
     }
+  }
+
+  /** The node element of a tooltip item's index: the rows come first, then the nodes. */
+  private _nodeAt(index: number): NodeElement | undefined {
+    const rows = this._cachedMeta.data.length
+    return index >= rows ? this._nodeElements()[index - rows] : undefined
+  }
+
+  override getLabelAndValue(index: number) {
+    const element = this._nodeAt(index)
+    if (!element?.node) return super.getLabelAndValue(index)
+    const { key } = element.node
+    let [inflow, outflow] = [0, 0]
+    for (const link of this._plan?.links ?? []) {
+      if (link.to.key === key) inflow += link.flow
+      if (link.from.key === key) outflow += link.flow
+    }
+    return {
+      label: toTextLines(this.options.labels?.[key] ?? key).join(' '),
+      value: formatNodeValue(inflow, outflow),
+    }
+  }
+
+  /** A node has the colour it is drawn in and no border; no option of a flow is resolved. */
+  override getStyle(index: number, active: boolean): Record<string, unknown> {
+    const element = this._nodeAt(index)
+    if (!element?.node) return super.getStyle(index, active)
+    const color = this._nodeColors((this._cachedMeta.data ?? []) as Flow[]).get(element.node.key)
+    return { backgroundColor: color ?? 'black', borderColor: color ?? 'black', borderWidth: 0 }
+  }
+
+  /** A node is only marked: its colours come from its flows. A node that is gone, or an item without an element, does nothing. */
+  override setHoverStyle(element: Element, datasetIndex: number, index: number) {
+    this._setNodeActive(element, true, () => super.setHoverStyle(element, datasetIndex, index))
+  }
+
+  override removeHoverStyle(element: Element, datasetIndex: number, index: number) {
+    this._setNodeActive(element, false, () => super.removeHoverStyle(element, datasetIndex, index))
+  }
+
+  private _setNodeActive(element: Element | undefined, active: boolean, flow: () => void) {
+    if (!element) return
+    if (!(element instanceof NodeElement)) return flow()
+    if (this._nodeElements().includes(element)) element.active = active
   }
 }

@@ -55,6 +55,10 @@ const labels = Object.fromEntries(
   ])
 )
 const tooltipLabel = (context) => {
+  // a node has no row: the tooltip of a node shows its label and its total
+  if (context.element instanceof NodeElement) {
+    return `${context.label}: ${context.formattedValue} people`
+  }
   const { from, to, flow } = context.raw
   return `${displayName(from)} → ${displayName(to)}: ${people.format(flow)} people`
 }
