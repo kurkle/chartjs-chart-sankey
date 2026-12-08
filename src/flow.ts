@@ -15,7 +15,7 @@ import { color, getHoverColor, toFont } from 'chart.js/helpers'
 import { drawLabel } from './labels.js'
 
 const applyAlpha = (original: string, alpha: number): string =>
-  color(original).alpha(alpha).rgbString()
+  color(original).alpha(alpha).rgbString() ?? original
 const getColorOption = (option: Color, alpha: number): Color =>
   typeof option === 'string' ? applyAlpha(option, alpha) : option
 const getHoverColorOption = (option: Color): Color =>
