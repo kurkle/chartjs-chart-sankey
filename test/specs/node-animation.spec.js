@@ -299,6 +299,31 @@ describe('an update during a tween', () => {
       })
     }
   }
+
+  it('staggers the nodes by a delay from their column', () => {
+    // Column 1 starts at once, column 2 five seconds later.
+    const delay = (ctx) => (ctx.type === 'node' ? (ctx.node.x - 1) * 5000 : 0)
+    const chart = settled({ dataset: { animations: { numbers: { delay } } } })
+    const old = current(chart)
+
+    setAlign(chart, 'end')
+    chart.update()
+    advance(500)
+
+    // M1 (column 1) and T1 (column 2) both move; only M1 has started.
+    const now = current(chart)
+    expect(rects(chart).M1).not.toEqual(old.M1)
+    expect(rects(chart).T1).not.toEqual(old.T1)
+    expect(now.M1).not.toEqual(old.M1)
+    expect(now.T1).toEqual(old.T1)
+
+    // The delay is waited for, not dropped: T1 gets to its place afterwards.
+    advance(5000)
+    advance(1000)
+    advance(1)
+    expect(current(chart)).toEqual(rects(chart))
+    chart.stop()
+  })
 })
 
 // A context inherits from the dataset context, so it is read through its prototype.
@@ -335,25 +360,6 @@ describe('scriptable animation options', () => {
     chart.resize(500, 300)
     const modes = calls.filter((ctx) => ctx.type === 'node').map((ctx) => ctx.mode)
     expect(modes).toEqual(nodes.map(() => 'resize'))
-    chart.stop()
-  })
-
-  it('stagger the nodes by a delay from their column', async () => {
-    // Column 1 starts at once, column 2 five seconds later.
-    const delay = (ctx) => (ctx.type === 'node' ? (ctx.node.x - 1) * 5000 : 0)
-    const chart = settled({ dataset: { animations: { numbers: { delay } } } })
-    const old = current(chart)
-
-    setAlign(chart, 'end')
-    chart.update()
-    await frames(3)
-
-    // M1 (column 1) and T1 (column 2) both move; only M1 has started.
-    const now = current(chart)
-    expect(rects(chart).M1).not.toEqual(old.M1)
-    expect(rects(chart).T1).not.toEqual(old.T1)
-    expect(now.M1).not.toEqual(old.M1)
-    expect(now.T1).toEqual(old.T1)
     chart.stop()
   })
 })
