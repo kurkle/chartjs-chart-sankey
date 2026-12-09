@@ -192,6 +192,42 @@ describe('the tooltip of a node', () => {
     expect(clicks[0].map((i) => i.element)).toEqual([bar])
   })
 
+  it('keeps the node in the active elements of the tooltip through an update', async () => {
+    const chart = build()
+    const bar = node(chart, 'B')
+    await move(chart, bareSpot(chart, 'B'))
+    chart.update()
+    expect(chart.tooltip.getActiveElements().map((i) => i.element)).toEqual([bar])
+    expect(chart.getActiveElements().map((i) => i.element)).toEqual([bar])
+  })
+
+  it('still gives a flow that is hit to onClick', async () => {
+    const clicks = []
+    const chart = build({ options: { onClick: (_e, items) => clicks.push(items) } })
+    const flow = meta(chart).data[0]
+    const { x, y } = flow.getCenterPoint()
+    const rect = chart.canvas.getBoundingClientRect()
+    chart.canvas.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, clientX: rect.left + x, clientY: rect.top + y })
+    )
+    await frame()
+    expect(clicks.length).toBe(1)
+    expect(clicks[0].map((i) => i.element)).toEqual([flow])
+  })
+
+  it('does not keep the node of a hidden dataset', () => {
+    const chart = build()
+    const bar = node(chart, 'B')
+    const item = {
+      datasetIndex: 0,
+      element: bar,
+      index: meta(chart).data.length + meta(chart).nodes.indexOf(bar),
+    }
+    expect(chart._filterActive([item])).toEqual([item])
+    chart.hide(0)
+    expect(chart._filterActive([item])).toEqual([])
+  })
+
   it('hides the tooltip when the mouse leaves the chart', async () => {
     const chart = build()
     await move(chart, bareSpot(chart, 'B'))

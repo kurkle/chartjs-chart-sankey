@@ -17,7 +17,7 @@ import { Animations, Chart, DatasetController } from 'chart.js'
 import { _longestText, toFont, valueOrDefault } from 'chart.js/helpers'
 
 import { interpolateRoute } from './flow.js'
-import { registerSankeyMode } from './interaction.js'
+import { keepNodesActive, registerSankeyMode } from './interaction.js'
 import { drawLabel, resolveNodeOption } from './labels.js'
 import { getParsedData } from './lib/core.js'
 import { computeGeometry } from './lib/geometry.js'
@@ -388,6 +388,11 @@ export default class SankeyController extends DatasetController {
     }
     this.updateElements(data, 0, data.length, mode)
     this._updateNodes(mode)
+  }
+
+  override initialize() {
+    super.initialize()
+    keepNodesActive(this.chart)
   }
 
   /** The elements of the nodes, `meta.nodes`; none before the first update. */
