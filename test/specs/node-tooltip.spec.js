@@ -94,6 +94,22 @@ describe('the tooltip of a node', () => {
     expect(lines(chart)).toEqual(['Bee line: 30'])
   })
 
+  it('reuses a frozen multiline label for layout, drawing and the node tooltip', async () => {
+    const label = Object.freeze(['Source', 'line'])
+    const chart = build({
+      dataset: {
+        labels: { A: label },
+        nodeLabels: { position: { A: 'left' } },
+      },
+    })
+
+    chart.update('none')
+    await move(chart, bareSpot(chart, 'A'))
+
+    expect(lines(chart)).toEqual(['Source line: 30'])
+    expect(label).toEqual(['Source', 'line'])
+  })
+
   it('changes between a node and its flows', async () => {
     const chart = build()
     const spot = bareSpot(chart, 'B')

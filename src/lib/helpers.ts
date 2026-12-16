@@ -4,7 +4,7 @@ export function toTextLines(
   if (!raw) return []
 
   const lines: string[] = []
-  const inputs = Array.isArray(raw) ? raw : [raw]
+  const inputs = Array.isArray(raw) ? raw.slice() : [raw]
 
   while (inputs.length) {
     const input = inputs.pop()
