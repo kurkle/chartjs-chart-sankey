@@ -36,6 +36,13 @@ describe('lib/helpers', () => {
     ])('should return %p when input is %p', (expected, input) => {
       expect(toTextLines(input)).toEqual(expected)
     })
+    it('preserves reused multiline labels and their nested lines', () => {
+      const label = ['First line', ['Second\nThird', 4]]
+      const expected = ['First line', 'Second', 'Third', '4']
+      expect(toTextLines(label)).toEqual(expected)
+      expect(toTextLines(label)).toEqual(expected)
+      expect(label).toEqual(['First line', ['Second\nThird', 4]])
+    })
   })
   describe('validateSizeValue', () => {
     each([
