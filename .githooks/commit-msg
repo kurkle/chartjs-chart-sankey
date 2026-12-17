@@ -3,8 +3,20 @@ set -eu
 
 subject=$(sed -n '1p' "$1")
 
-if printf '%s\n' "$subject" | grep -Eq '^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([[:alnum:]_.-]+\))?(!)?: .+$'; then
+if printf '%s\n' "$subject" | grep -Eq '^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([[:alnum:]_.-]+\))?: .+$'; then
   exit 0
+fi
+
+if printf '%s\n' "$subject" | grep -Eq '^[a-z]+(\([^)]*\))?!:'; then
+  cat >&2 <<MESSAGE
+Invalid commit message:
+  $subject
+
+The release analyzer does not understand \`!\` after the type, so this commit
+would publish no release. Remove the \`!\` and describe a breaking change in
+the commit body, without a BREAKING CHANGE footer.
+MESSAGE
+  exit 1
 fi
 
 cat >&2 <<MESSAGE
@@ -14,7 +26,7 @@ Invalid commit message:
 Use a semantic commit message, for example:
   feat: add support for radial scales
   fix(scale): handle hidden axes
-  docs!: document the new option shape
+  docs: document the new option shape
 MESSAGE
 
 exit 1
