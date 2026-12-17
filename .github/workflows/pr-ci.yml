@@ -25,7 +25,6 @@ jobs:
 
   compressed-size:
     runs-on: ubuntu-latest
-    needs: [shared-ci]
     permissions:
       contents: read
       pull-requests: write
@@ -36,12 +35,6 @@ jobs:
         with:
           node-version: 26
           cache: npm
-
-      - name: Install dependencies
-        run: npm clean-install --ignore-scripts
-
-      - name: Build
-        run: npm run build
 
       - name: Compressed size
         uses: preactjs/compressed-size-action@v3
