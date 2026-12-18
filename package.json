@@ -15,7 +15,7 @@
     "@kurkle/configs": "^1.5.1",
     "@napi-rs/canvas": "^1.0.0",
     "@rollup/plugin-node-resolve": "^16.0.0",
-    "@rollup/plugin-swc": "^0.4.0",
+    "@rollup/plugin-swc": "^0.5.0",
     "@rollup/plugin-terser": "^1.0.0",
     "@swc/core": "^1.7.40",
     "@types/node": "^26.1.0",
