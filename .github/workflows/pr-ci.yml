@@ -41,5 +41,5 @@ jobs:
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           pattern: "./dist/*.{js,cjs}"
-          build-script: "npm run build"
+          build-script: "npx rollup -c"
           install-script: "npm ci --ignore-scripts"
