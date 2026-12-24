@@ -42,4 +42,12 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           pattern: "./dist/*.{js,cjs}"
           build-script: "npm run build"
-          install-script: "npm ci --ignore-scripts"
+          install-script: >-
+            bash -c "
+            if cmp -s package-lock.json node_modules/.compressed-size-package-lock.json; then
+            echo 'Reusing dependencies for unchanged package-lock.json';
+            else
+            rm -f node_modules/.compressed-size-package-lock.json &&
+            npm ci --ignore-scripts &&
+            cp package-lock.json node_modules/.compressed-size-package-lock.json;
+            fi"
