@@ -1,4 +1,4 @@
-import type { Color } from 'chart.js'
+import type { ChartArea, Color } from 'chart.js'
 import type {
   FlowConfig,
   FlowOptions,
@@ -13,6 +13,7 @@ import { Chart, Element } from 'chart.js'
 import { color, getHoverColor, toFont } from 'chart.js/helpers'
 
 import { drawLabel } from './labels.js'
+import { clampPoint } from './lib/helpers.js'
 
 const applyAlpha = (original: string, alpha: number): string =>
   color(original).alpha(alpha).rgbString() as string
@@ -328,6 +329,8 @@ export default class Flow extends Element<FlowProps, FlowOptions> {
   route?: Route
   from?: SankeyNode
   to?: SankeyNode
+  /** The chart area while the chart is zoomed; the tooltip stays inside it */
+  view?: ChartArea
 
   constructor(cfg: FlowConfig) {
     super()
@@ -476,7 +479,7 @@ export default class Flow extends Element<FlowProps, FlowOptions> {
   }
 
   override tooltipPosition(useFinalPosition = false) {
-    return this.getCenterPoint(useFinalPosition)
+    return clampPoint(this.getCenterPoint(useFinalPosition), this.view)
   }
 
   getRange(axis: 'x' | 'y'): number {

@@ -1,6 +1,9 @@
+import type { ChartArea } from 'chart.js'
 import type { NodeOptions, NodeProps, SankeyNode } from './types.js'
 
 import { Element } from 'chart.js'
+
+import { clampPoint } from './lib/helpers.js'
 
 /**
  * The bar of a node. The controller keeps one per node in `meta.nodes`, tweens
@@ -15,6 +18,8 @@ export default class NodeElement extends Element<NodeProps, NodeOptions> {
   width = 0
   height = 0
   node?: SankeyNode
+  /** The chart area while the chart is zoomed; the tooltip stays inside it */
+  view?: ChartArea
 
   /** Whether a point is on the bar, edges included, at the current or the final place. */
   inRange(mouseX: number, mouseY: number, useFinalPosition?: boolean) {
@@ -28,9 +33,9 @@ export default class NodeElement extends Element<NodeProps, NodeOptions> {
     return { x: x + width / 2, y: y + height / 2 }
   }
 
-  /** Where the tooltip of the node points: the middle of the bar, as it is drawn. */
+  /** Where the tooltip of the node points: the middle of the bar, as it is drawn, kept in `view`. */
   override tooltipPosition(useFinalPosition = false) {
-    return this.getCenterPoint(useFinalPosition)
+    return clampPoint(this.getCenterPoint(useFinalPosition), this.view)
   }
 
   draw(ctx: CanvasRenderingContext2D) {
