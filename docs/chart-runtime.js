@@ -1,10 +1,12 @@
 import Chart from 'chart.js/auto'
+import zoomPlugin from 'chartjs-plugin-zoom'
 import { Flow, NodeElement, SankeyController } from '../dist/chartjs-chart-sankey.esm.js'
 import { docsVersion } from './src/generated/version.js'
 import * as helpers from './scripts/helpers.js'
 import * as Utils from './scripts/utils.js'
 
-Chart.register(SankeyController, Flow, NodeElement)
+// the zoom plugin does nothing for a chart that does not enable it
+Chart.register(SankeyController, Flow, NodeElement, zoomPlugin)
 Chart.register({
   id: 'version',
   afterDraw(chart) {
