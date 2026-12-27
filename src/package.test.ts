@@ -8,6 +8,13 @@ describe('package metadata', () => {
     expect(pkg.unpkg).toBe('dist/chartjs-chart-sankey.min.js')
   })
 
+  it('offers a build of the bundles alone, which the full build starts with', () => {
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+
+    expect(pkg.scripts['build:bundles']).toBe('rollup -c')
+    expect(pkg.scripts.build).toMatch(/^npm run build:bundles && /)
+  })
+
   it('rebuilds distributable files when packing a release', () => {
     const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
 
