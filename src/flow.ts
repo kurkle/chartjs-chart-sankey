@@ -276,10 +276,18 @@ function sectorDistance(
 ) {
   const radial = Math.hypot(pu, pw)
   if (pu >= 0 && pw >= 0 && radial >= inner && radial <= outer) return 0
-  if (t * Math.min(scale, 1) >= MIN_HIT) return Infinity
+  const minScale = Math.min(scale, 1)
+  const minWidth = t * minScale
+  if (minWidth >= MIN_HIT) return Infinity
 
   const x = pu * scale
   const y = pw
+  // The thinner side gives the greatest hit reach. Allow for the chords' 0.01 px sagitta.
+  const limit = reachOf(minWidth) + 0.01
+  const offBox = Math.max(-x, x - outer * scale, -y, y - outer)
+  const offRing = Math.max(inner - radial, radial - outer) * minScale
+  if (Math.max(offBox, offRing) > limit) return Infinity
+
   let least = Infinity
   const consider = (distance: number, nu: number, nw: number) => {
     const width = t / Math.hypot(nu / scale, nw)
