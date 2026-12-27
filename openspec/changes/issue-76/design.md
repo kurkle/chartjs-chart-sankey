@@ -6,7 +6,7 @@ The drawing is laid out in pixels in the whole chart area. A finished pixel is a
 
 ### One linear map per axis
 
-Bars, flow anchors and flow widths are mapped along their own axis, the radii of turns by the smaller factor. No column is treated differently, and no plugin is known by name.
+Bars and flow bands are mapped along both axes. The same mapping stretches a back flow's stroke and turns for drawing and hit testing. No column is treated differently, and no plugin is known by name.
 
 ### Chart.js clips
 

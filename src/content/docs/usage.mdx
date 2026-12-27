@@ -230,6 +230,8 @@ See the [Circular Flows sample](/samples/circular-flows/), where both options ca
 
 A flow is found at the mouse where it is drawn, and the hit test works out the answer from the route of the flow, so it follows curves, runs across skipped columns and the lanes of back flows exactly. A flow thinner than 3 pixels (most flows of a large chart are thinner than 1 pixel) is hit within a pixel and a half of its center line, so that it can be pointed at; a thicker flow is hit only on its band.
 
+When zoomed, back-flow picking follows the stroke as stretched by both scales. The minimum hit width is measured in screen pixels across the part of the stroke under the pointer.
+
 The default `interaction` of a sankey chart is `{ mode: 'sankey', intersect: true }`. The `'sankey'` mode registered by the package gives the flow whose band is nearest to the mouse, so that the wider area of a thin flow never takes a point that is on a thick flow beside it. Where flows are painted over each other, the one whose center is nearest wins, as in `nearest`. Set `interaction.mode` to another mode, `'nearest'` for example, to use Chart.js's own, which compares the centers of the flows and gives the wider areas as they are. Without `intersect` the `'sankey'` mode is `'nearest'`.
 
 ### Nodes
@@ -266,6 +268,8 @@ options: {
 ```
 
 The drawing is laid out in the whole chart area and the scales then move and enlarge all of it: every column by the same amount, and gaps, bars and minimum sizes with everything else, so `nodePadding` and `nodeMinSize` are not exact pixels while zoomed. Labels and borders keep their size. While a scale shows something else than `0` to `1`, what is outside the chart area is neither drawn nor found by the `'sankey'` interaction mode; an axis that is not zoomed is not cut.
+
+Each back-flow run and turn stretches with both axes. When only one axis is zoomed, runs parallel to that axis keep their original thickness and turns become elliptical. Gradients and patterns are applied in chart coordinates.
 
 A chart that already sets `min` or `max` on a scale, or uses the zoom plugin, is now drawn differently, as these had no effect since 0.20.0.
 
