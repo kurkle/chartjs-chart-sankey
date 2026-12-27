@@ -18,12 +18,12 @@ describe('placeGeometry', () => {
   const y = { factor: 3, offset: 200 }
 
   it.each([
-    [false, { u: 102, w: 206 }, 15],
-    [true, { u: 203, w: 104 }, 10],
-  ])('maps a route along its axes (vertical: %s)', (vertical, first, t) => {
+    [false, { u: 102, w: 206 }, 15, 10, 30],
+    [true, { u: 203, w: 104 }, 10, 15, 20],
+  ])('maps a route along its axes (vertical: %s)', (vertical, first, t, tAlong, radius) => {
     const [placed] = placeGeometry(geometry, x, y, vertical).flows
     expect(placed.route.points[0]).toEqual(first)
-    expect(placed.route).toMatchObject({ radius: 20, radius2: 40, t })
+    expect(placed.route).toMatchObject({ radius, radius2: 2 * radius, t, tAlong })
     expect(placed).toMatchObject({ height: 15, width: 0, x: 102, x2: 106, y: 206, y2: 212 })
   })
 })

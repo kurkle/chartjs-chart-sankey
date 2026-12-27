@@ -1,4 +1,4 @@
-import type { Route, SankeyNodeGap, SankeyOrientation, UW } from '../types.js'
+import type { PlacedRoute, Route, SankeyNodeGap, SankeyOrientation, UW } from '../types.js'
 import type { LaneSpace, Loop } from './lane-space.js'
 import type { Place, Stack } from './straighten.js'
 import type { Plan, PlanLink, PlanSlot } from './topology.js'
@@ -22,7 +22,7 @@ export interface FlowRoute {
   /** A back flow: a band along a lane after the content */
   back: boolean
   height: number
-  route: Route
+  route: PlacedRoute
   width: number
   x: number
   x2: number

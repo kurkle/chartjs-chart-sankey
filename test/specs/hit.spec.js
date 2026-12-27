@@ -98,6 +98,78 @@ const NEIGHBORS = [
   [0, 1],
 ]
 
+it.each([
+  [0, 80, 1],
+  [6, 80, 1],
+  [10, 80, 1],
+  [16, 80, 1],
+  [16, 26, 1],
+  [16, 80, 0.1],
+  [16, 80, 0.22],
+])(
+  'matches a native transformed stroke at radius %s, run %s, reveal %s',
+  (radius, run, progress) => {
+    const chart = build(1, 'horizontal')
+    const flow = chart.getDatasetMeta(0).data.find(isBack)
+    flow.route = {
+      points: [
+        { u: 20, w: 40 },
+        { u: 100, w: 40 },
+        { u: 100, w: 40 + run },
+        { u: 180, w: 40 + run },
+        { u: 180, w: 160 },
+        { u: 240, w: 160 },
+      ],
+      radius,
+      radius2: 5,
+      t: 20,
+      tAlong: 40,
+    }
+    flow.progress = progress
+    drawAlone(chart, flow)
+    const alpha = alphaReader(chart)
+    const native = document.createElement('canvas')
+    native.width = WIDTH
+    native.height = HEIGHT
+    const ctx = native.getContext('2d')
+    ctx.translate(20, 40)
+    ctx.scale(2, 1)
+    ctx.lineWidth = 20
+    ctx.lineJoin = 'round'
+    if (progress < 1) {
+      const length = 230 + (2 * radius + 10) * (Math.PI / 2 - 2)
+      ctx.setLineDash([progress * length, length + 1])
+    }
+    const points = flow.route.points.map(({ u, w }) => [(u - 20) / 2, w - 40])
+    ctx.moveTo(...points[0])
+    for (let i = 1; i < points.length - 1; i++) {
+      ctx.arcTo(...points[i], ...points[i + 1], i <= 2 ? radius : 5)
+    }
+    ctx.lineTo(...points.at(-1))
+    ctx.stroke()
+    const { data: pixels } = ctx.getImageData(0, 0, WIDTH, HEIGHT)
+    const nativeAt = (x, y) => pixels[(Math.floor(y) * WIDTH + Math.floor(x)) * 4 + 3]
+    for (const [x, y] of grid()) {
+      if (!settled(nativeAt, x, y)) continue
+      const painted = nativeAt(x, y) === 255
+      if (
+        painted === (alpha(x, y) === 255) &&
+        (progress < 1 || painted === flow.inRange(x, y, false))
+      )
+        continue
+      expect(
+        { hit: progress < 1 ? painted : flow.inRange(x, y, false), painted: alpha(x, y) === 255 },
+        `pixel at ${x}, ${y}`
+      ).toEqual({ hit: painted, painted })
+    }
+    if (run === 26) {
+      flow.options.flowColor = 'rgba(0, 0, 0, 0.5)'
+      drawAlone(chart, flow)
+      expect(alphaReader(chart)(100.5, 53.5)).toBeCloseTo(128, -1)
+    }
+  }
+)
+
 // Whether the canvas is clearly painted (255), clearly empty (0) or on an antialiased edge (undefined).
 const state = (alpha) => (alpha === 255 || alpha === 0 ? alpha === 255 : undefined)
 

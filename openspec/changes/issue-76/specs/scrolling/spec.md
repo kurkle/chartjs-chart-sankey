@@ -15,7 +15,7 @@ A chart whose scales show exactly 0 to 1 SHALL be drawn as laid out in the chart
 
 ### Requirement: The scales place the whole drawing
 
-Both scales SHALL run from 0 to 1 over the chart area, 0 at the top and left. Every node and flow SHALL be moved by the same linear map per axis, in both orientations, turn radii by the smaller factor.
+Both scales SHALL run from 0 to 1 over the chart area, 0 at the top and left. Every node and flow SHALL be mapped by the same linear map per axis, in both orientations. The mapping SHALL apply to the entire back-flow stroke, including its turns, for drawing and hit testing.
 
 #### Scenario: Bounds on both axes
 

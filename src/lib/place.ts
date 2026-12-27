@@ -21,9 +21,8 @@ export function axisMap(
 }
 
 /**
- * The finished layout moved and enlarged by the maps of the two axes. Widths of
- * bars and flows grow along their own axis, the radii of the turns by the
- * smaller factor.
+ * The finished layout moved and enlarged by the maps of the two axes.
+ * Back strokes carry both widths, with turn radii in across-axis units.
  */
 export function placeGeometry(
   { flows, k, nodes }: Geometry,
@@ -33,7 +32,6 @@ export function placeGeometry(
 ): Geometry {
   const [along, across] = vertical ? [y, x] : [x, y]
   const at = (axis: Axis, p: number) => axis.offset + axis.factor * p
-  const turn = Math.min(x.factor, y.factor)
   const rect = (r: Rect): Rect => ({
     height: r.height * y.factor,
     width: r.width * x.factor,
@@ -43,6 +41,16 @@ export function placeGeometry(
   return {
     flows: flows.map((flow) => {
       const { points, radius, radius2, t } = flow.route
+      const tAlong = t * along.factor
+      const width = t * across.factor
+      const stretched =
+        radius !== undefined &&
+        tAlong > 0 &&
+        width > 0 &&
+        tAlong !== width &&
+        Number.isFinite(tAlong / width) &&
+        tAlong / width > 0
+      const turn = stretched ? across.factor : Math.min(x.factor, y.factor)
       return {
         ...flow,
         ...rect(flow),
@@ -50,7 +58,8 @@ export function placeGeometry(
           points: points.map(({ u, w }) => ({ u: at(along, u), w: at(across, w) })),
           radius: radius === undefined ? undefined : radius * turn,
           radius2: radius2 === undefined ? undefined : radius2 * turn,
-          t: t * across.factor,
+          t: width,
+          ...(stretched ? { tAlong } : {}),
         },
         x2: at(x, flow.x2),
         y2: at(y, flow.y2),

@@ -243,6 +243,11 @@ export interface Route {
   radius2?: number
 }
 
+/** A placed back stroke can have a different width along the columns. */
+export interface PlacedRoute extends Route {
+  tAlong?: number
+}
+
 export interface FlowProps {
   flow: number
   x: number

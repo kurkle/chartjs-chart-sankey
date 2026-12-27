@@ -3,6 +3,7 @@ import type {
   FlowConfig,
   FlowOptions,
   FlowProps,
+  PlacedRoute,
   Route,
   SankeyNode,
   SankeyOrientation,
@@ -79,7 +80,12 @@ function trace(ctx: CanvasRenderingContext2D, { points, radius, radius2, t }: Ro
       const r = i > 2 ? (radius2 ?? radius) : radius
       ctx.arcTo(...at(points[i].u, points[i].w), ...at(points[i + 1].u, points[i + 1].w), r)
     }
-    ctx.lineTo(...at(points[last].u, points[last].w))
+    // A leg consumed by its turn already ends at the arc. A microscopic
+    // reversal here would turn the butt cap into a round join.
+    const tail = runOf({ points, t }, last - 1).length
+    if (Math.abs(tail - (radius2 ?? radius)) > 1e-8) {
+      ctx.lineTo(...at(points[last].u, points[last].w))
+    }
   }
 }
 
@@ -104,6 +110,19 @@ export const MIN_HIT = 3
 
 /** How far from a flow of thickness t the mouse still hits it. */
 const reachOf = (t: number) => Math.max(0, (MIN_HIT - t) / 2)
+
+function alongScale(route: PlacedRoute) {
+  const scale = (route.tAlong ?? route.t) / route.t
+  return scale > 0 && Number.isFinite(scale) ? scale : 1
+}
+
+function localRoute(route: PlacedRoute, scale: number): Route {
+  const origin = route.points[0]
+  return {
+    ...route,
+    points: route.points.map(({ u, w }) => ({ u: (u - origin.u) / scale, w: w - origin.w })),
+  }
+}
 
 /** The top edge of a forward band where the mouse is at `mu` along the columns, and its slope across the columns. */
 function edgeAt(points: UW[], mu: number): [edge: number, slope: number] {
@@ -142,14 +161,62 @@ function cutOf({ points, radius = 0, radius2 }: Route, i: number) {
   return i > 2 ? (radius2 ?? radius) : radius
 }
 
-/** The distance from the point to the stroke of the straight run from point i, without what the corners cut off. */
-function runDistance(route: Route, i: number, mu: number, mw: number) {
-  const { du, dw, length } = runOf(route, i)
+function trimmedRun(route: Route, i: number, snap = true) {
+  const run = runOf(route, i)
+  let start = cutOf(route, i)
+  let end = run.length - cutOf(route, i + 1)
+  if (snap && Math.abs(end - start) <= 1e-8) end = start
+  if (!run.length) start = end = 0
+  return { ...run, end, start }
+}
+
+function turnOf(route: Route, i: number) {
+  if (i <= 0 || i >= route.points.length - 1) return
+  const [into, out] = [runOf(route, i - 1), runOf(route, i)]
+  if (!into.length || !out.length || Math.abs(into.du * out.du + into.dw * out.dw) > 1e-6) return
+  const r = cutOf(route, i)
+  const signU = Math.sign(into.du - out.du)
+  const signW = Math.sign(into.dw - out.dw)
+  const { u, w } = route.points[i]
+  return {
+    r,
+    signU,
+    signW,
+    startsAlong: out.du !== 0,
+    u: u - signU * r,
+    w: w - signW * r,
+  }
+}
+
+/** A run that doubles back has a semicircular join at each interior end. */
+function reversalOf(route: Route, i: number, atStart: boolean) {
+  const { du, dw, start, end } = trimmedRun(route, i)
+  if (end >= start || !turnOf(route, atStart ? i : i + 1)) return
+  const point = route.points[i]
+  const offset = atStart ? start : end
+  const direction = atStart ? 1 : -1
+  return {
+    du: du * direction,
+    dw: dw * direction,
+    u: point.u + offset * du,
+    w: point.w + offset * dw,
+  }
+}
+
+/** CSS-pixel distance to the trimmed run. Transformed runs return Infinity beyond their hit tolerance. */
+function runDistance(route: Route, i: number, mu: number, mw: number, scale = 1) {
+  const { du, dw, length, start, end } = trimmedRun(route, i, scale !== 1)
   if (length === 0) return Number.POSITIVE_INFINITY
   const [pu, pw] = [mu - route.points[i].u, mw - route.points[i].w]
   const along = pu * du + pw * dw
-  const past = Math.max(cutOf(route, i) - along, along - (length - cutOf(route, i + 1)), 0)
-  return Math.hypot(past, Math.max(Math.abs(pu * dw - pw * du) - route.t / 2, 0))
+  const past =
+    scale === 1
+      ? Math.max(start - along, along - end, 0)
+      : Math.max(Math.min(start, end) - along, along - Math.max(start, end), 0)
+  const side = Math.max(Math.abs(pu * dw - pw * du) - route.t / 2, 0)
+  const sideScale = dw ? scale : 1
+  const distance = Math.hypot(past * (du ? scale : 1), side * sideScale)
+  return scale === 1 || distance <= reachOf(route.t * sideScale) ? distance : Infinity
 }
 
 /** The distance from the point to the arc of the corner at point i, or to the round join of a bare one. */
@@ -185,8 +252,78 @@ function laneDistance(route: Route, mu: number, mw: number) {
   return least
 }
 
+/** Distance to a quarter of the transformed stroke, including its radial edges. */
+function transformedCornerDistance(route: Route, i: number, mu: number, mw: number, scale: number) {
+  const turn = turnOf(route, i)
+  if (!turn) return Infinity
+  const { r, signU, signW, u, w } = turn
+  const half = route.t / 2
+  // Reflect into the first quadrant, where the corner sector faces away from its center.
+  const pu = (mu - u) * signU
+  const pw = (mw - w) * signW
+  const distance = sectorDistance(route.t, pu, pw, Math.max(0, r - half), r + half, scale)
+  if (r === 0 || r >= half || distance === 0) return distance
+  return Math.min(distance, sectorDistance(route.t, -pu, -pw, 0, half - r, scale))
+}
+
+function sectorDistance(
+  t: number,
+  pu: number,
+  pw: number,
+  inner: number,
+  outer: number,
+  scale: number
+) {
+  const radial = Math.hypot(pu, pw)
+  if (pu >= 0 && pw >= 0 && radial >= inner && radial <= outer) return 0
+  if (t * Math.min(scale, 1) >= MIN_HIT) return Infinity
+
+  const x = pu * scale
+  const y = pw
+  let least = Infinity
+  const consider = (distance: number, nu: number, nw: number) => {
+    const width = t / Math.hypot(nu / scale, nw)
+    if (distance <= reachOf(width)) least = Math.min(least, distance)
+  }
+  const clampRadius = (value: number) => Math.max(inner, Math.min(outer, value))
+  consider(Math.hypot(x - scale * clampRadius(pu), y), 1, 0)
+  consider(Math.hypot(x, y - clampRadius(pw)), 0, 1)
+  for (const radius of [inner, outer]) {
+    if (radius === 0) continue
+    // Chords approximate the whole ellipse quadrant with at most 0.01 CSS px sagitta.
+    const count = Math.max(
+      1,
+      Math.ceil((Math.PI / 2) * Math.sqrt((radius * Math.max(1, scale)) / 0.08))
+    )
+    let a = 0
+    let fromX = scale * radius
+    let fromY = 0
+    for (let j = 1; j <= count; j++) {
+      const b = (j * Math.PI) / (2 * count)
+      const toX = scale * radius * Math.cos(b)
+      const toY = radius * Math.sin(b)
+      const dx = toX - fromX
+      const dy = toY - fromY
+      const fraction = Math.max(
+        0,
+        Math.min(1, ((x - fromX) * dx + (y - fromY) * dy) / (dx * dx + dy * dy))
+      )
+      const angle = mix(a, b, fraction)
+      consider(
+        Math.hypot(x - mix(fromX, toX, fraction), y - mix(fromY, toY, fraction)),
+        Math.cos(angle),
+        Math.sin(angle)
+      )
+      a = b
+      fromX = toX
+      fromY = toY
+    }
+  }
+  return least
+}
+
 /** The rectangle that holds the band. */
-function bounds({ points, radius, t }: Route) {
+function bounds({ points, radius, t, tAlong }: PlacedRoute) {
   let [u0, u1, w0, w1] = [Infinity, -Infinity, Infinity, -Infinity]
   for (const { u, w } of points) {
     u0 = Math.min(u0, u)
@@ -194,8 +331,16 @@ function bounds({ points, radius, t }: Route) {
     w0 = Math.min(w0, w)
     w1 = Math.max(w1, w)
   }
-  const pad = radius === undefined ? 0 : t / 2
-  return { du: u1 + pad - (u0 - pad), dw: w1 - pad + t - (w0 - pad), u: u0 - pad, w: w0 - pad }
+  const hitWidthU = tAlong === undefined ? t : Math.max(tAlong, MIN_HIT)
+  const hitWidthW = tAlong === undefined ? t : Math.max(t, MIN_HIT)
+  const padU = radius === undefined ? 0 : hitWidthU / 2
+  const padW = radius === undefined ? 0 : hitWidthW / 2
+  return {
+    du: u1 - u0 + 2 * padU,
+    dw: w1 - w0 + (radius === undefined ? t : 2 * padW),
+    u: u0 - padU,
+    w: w0 - padW,
+  }
 }
 
 /** The part the label and the tooltip sit on: the lane of a back flow, the longest curve of a band. */
@@ -208,14 +353,118 @@ function mainRun({ points, radius }: Route): [UW, UW] {
 }
 
 /** Length of the center line of a back flow: every turn cuts a corner. */
-const lengthOf = ({ points, radius = 0 }: Route) =>
-  points.reduce(
-    (sum, p, i) => {
-      const prev = points[i - 1] ?? p
-      return sum + Math.abs(p.u - prev.u) + Math.abs(p.w - prev.w)
-    },
-    (points.length - 2) * (Math.PI / 2 - 2) * radius
+function lengthOf(route: Route) {
+  let length = 0
+  for (let i = 0; i < route.points.length - 1; i++) {
+    length += Math.abs(runOf(route, i).length - cutOf(route, i) - cutOf(route, i + 1))
+    length += (Math.PI / 2) * cutOf(route, i)
+  }
+  return length
+}
+
+function addSector(
+  ctx: CanvasRenderingContext2D,
+  [x, y]: XY,
+  start: number,
+  end: number,
+  inner: number,
+  outer: number
+) {
+  const [a, b] = [Math.min(start, end), Math.max(start, end)]
+  ctx.moveTo(x + outer * Math.cos(a), y + outer * Math.sin(a))
+  ctx.arc(x, y, outer, a, b)
+  if (inner > 0) {
+    ctx.lineTo(x + inner * Math.cos(b), y + inner * Math.sin(b))
+    ctx.arc(x, y, inner, b, a, true)
+  } else {
+    ctx.lineTo(x, y)
+  }
+  ctx.closePath()
+}
+
+function addReversal(
+  ctx: CanvasRenderingContext2D,
+  route: Route,
+  i: number,
+  at: Frame,
+  start: boolean
+) {
+  const reversal = reversalOf(route, i, start)
+  if (!reversal) return
+  const [dx, dy] = at(reversal.du, reversal.dw)
+  const angle = Math.atan2(dy, dx)
+  addSector(
+    ctx,
+    at(reversal.u, reversal.w),
+    angle - Math.PI / 2,
+    angle + Math.PI / 2,
+    0,
+    route.t / 2
   )
+}
+
+function reversalDistance(route: Route, i: number, u: number, w: number, scale: number) {
+  let least = Infinity
+  for (const start of [true, false]) {
+    const reversal = reversalOf(route, i, start)
+    if (!reversal) continue
+    const { du, dw } = reversal
+    const x = u - reversal.u
+    const y = w - reversal.w
+    const pu = du ? x * du : Math.abs(x)
+    const pw = dw ? y * dw : Math.abs(y)
+    least = Math.min(least, sectorDistance(route.t, pu, pw, 0, route.t / 2, scale))
+  }
+  return least
+}
+
+/** Append the visible part of a turn and return the length still to trace. */
+function traceTurn(
+  ctx: CanvasRenderingContext2D,
+  route: Route,
+  i: number,
+  at: Frame,
+  remaining: number
+) {
+  const turn = turnOf(route, i)
+  if (!turn || remaining <= 0) return remaining
+  const half = route.t / 2
+  const { r, u, w, signU, signW, startsAlong } = turn
+  const [ax, ay] = at(startsAlong ? signU : 0, startsAlong ? 0 : signW)
+  const [bx, by] = at(startsAlong ? 0 : signU, startsAlong ? signW : 0)
+  const sweep = r === 0 ? Math.PI / 2 : Math.min(Math.PI / 2, remaining / r)
+  const a = Math.atan2(ay, ax)
+  const b = a + Math.sign(ax * by - ay * bx) * sweep
+  const center = at(u, w)
+  addSector(ctx, center, a, b, Math.max(0, r - half), r + half)
+  if (r > 0 && r < half) addSector(ctx, center, a + Math.PI, b + Math.PI, 0, half - r)
+  return remaining - r * sweep
+}
+
+/** Append the visible prefix of the local stroke with consistent winding. */
+function traceCoverage(ctx: CanvasRenderingContext2D, route: Route, at: Frame, progress: number) {
+  let remaining = progress < 1 ? lengthOf(route) * progress : Infinity
+  const half = route.t / 2
+  ctx.beginPath()
+  for (let i = 0; i < route.points.length - 1 && remaining > 0; i++) {
+    const { du, dw, start, end } = trimmedRun(route, i)
+    const length = Math.min(remaining, Math.abs(end - start))
+    if (length > 0) {
+      if (end < start) addReversal(ctx, route, i, at, true)
+      const { u, w } = route.points[i]
+      const stop = start + Math.sign(end - start) * length
+      const [x0, y0] = at(
+        u + du * start - Math.abs(dw) * half,
+        w + dw * start - Math.abs(du) * half
+      )
+      const [x1, y1] = at(u + du * stop + Math.abs(dw) * half, w + dw * stop + Math.abs(du) * half)
+      ctx.rect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0))
+    }
+    remaining -= length
+    if (end < start && remaining > 0) addReversal(ctx, route, i, at, false)
+    remaining = traceTurn(ctx, route, i + 1, at, remaining)
+  }
+}
 
 const mix = (a: number, b: number, factor: number) => a + (b - a) * factor
 
@@ -255,14 +504,15 @@ const mixable = (a: Route, b: Route) =>
  * after the shorter one is padded; routes that cannot be mixed switch in the middle.
  */
 export function interpolateRoute(
-  from: Route | undefined,
-  to: Route | undefined,
+  from: PlacedRoute | undefined,
+  to: PlacedRoute | undefined,
   factor: number
-): Route | undefined {
+): PlacedRoute | undefined {
   if (!from) return to
   if (!to || !mixable(from, to)) return factor > 0.5 ? to : from
   const a = from.points.length < to.points.length ? padRoute(from, to) : from
   const b = to.points.length < from.points.length ? padRoute(to, from) : to
+  const stretched = from.tAlong !== undefined || to.tAlong !== undefined
   return {
     points: b.points.map((p, i) => ({
       u: mix(a.points[i].u, p.u, factor),
@@ -270,10 +520,11 @@ export function interpolateRoute(
     })),
     radius: b.radius === undefined ? undefined : mix(a.radius as number, b.radius, factor),
     radius2:
-      b.radius2 === undefined
+      b.radius2 === undefined && (!stretched || a.radius2 === undefined)
         ? undefined
-        : mix(a.radius2 ?? (a.radius as number), b.radius2, factor),
+        : mix(a.radius2 ?? (a.radius as number), b.radius2 ?? (b.radius as number), factor),
     t: mix(a.t, b.t, factor),
+    ...(stretched ? { tAlong: mix(from.tAlong ?? from.t, to.tAlong ?? to.t, factor) } : {}),
   }
 }
 
@@ -323,10 +574,10 @@ export default class Flow extends Element<FlowProps, FlowOptions> {
   /** true when the flow does not go to a later column and is routed along a lane */
   back = false
   /**
-   * The finished route of the flow in (u, w), see route.ts. Without one (an
+   * The finished route of the flow in (u, w), see types.ts. Without one (an
    * element made by hand) the route is a plain band from `x, y` to `x2, y2`.
    */
-  route?: Route
+  route?: PlacedRoute
   from?: SankeyNode
   to?: SankeyNode
   /** The chart area while the chart is zoomed; the tooltip stays inside it */
@@ -344,7 +595,7 @@ export default class Flow extends Element<FlowProps, FlowOptions> {
     return FRAMES[this.options.orientation]
   }
 
-  private routeOf(useFinalPosition: boolean): Route {
+  private routeOf(useFinalPosition: boolean): PlacedRoute {
     const { route } = this.getProps(ROUTE_PROPS, useFinalPosition)
     if (route) return route
     const { x, x2, y, y2, height, width } = this.getProps(BOX_PROPS, useFinalPosition)
@@ -387,8 +638,18 @@ export default class Flow extends Element<FlowProps, FlowOptions> {
       ctx.stroke()
       ctx.closePath()
       ctx.fill()
+    } else if (alongScale(route) !== 1) {
+      const scale = alongScale(route)
+      ctx.save()
+      ctx.translate(...frame(points[0].u, points[0].w))
+      ctx.scale(...frame(scale, 1))
+      traceCoverage(ctx, localRoute(route, scale), frame, progress)
+      // The current path retains its geometry when the chart transform is restored.
+      ctx.restore()
+      ctx.fill()
     } else {
-      // a back flow is a stroke of constant thickness, revealed along its length with a dash
+      // The stroke has constant thickness in route coordinates and is revealed with a dash.
+      ctx.save()
       trace(ctx, route, frame)
       ctx.lineWidth = t
       ctx.lineCap = 'butt'
@@ -398,6 +659,7 @@ export default class Flow extends Element<FlowProps, FlowOptions> {
         ctx.setLineDash([length * progress, length + 1])
       }
       ctx.stroke()
+      ctx.restore()
     }
 
     const labels = this.options.flowLabels
@@ -438,12 +700,29 @@ export default class Flow extends Element<FlowProps, FlowOptions> {
   distance(mouseX: number, mouseY: number, useFinalPosition: boolean): number {
     const route = this.routeOf(useFinalPosition)
     const [mu, mw] = this.options.orientation === 'vertical' ? [mouseY, mouseX] : [mouseX, mouseY]
-    const reach = reachOf(route.t)
+    const scale = alongScale(route)
+    const reach = scale === 1 ? reachOf(route.t) : 0
     const { du, dw, u, w } = bounds(route)
     if (mu < u - reach || mu > u + du + reach || mw < w - reach || mw > w + dw + reach) {
       return Number.POSITIVE_INFINITY
     }
-    return route.radius === undefined ? bandDistance(route, mu, mw) : laneDistance(route, mu, mw)
+    if (route.radius === undefined) return bandDistance(route, mu, mw)
+    if (scale === 1) return laneDistance(route, mu, mw)
+    const local = localRoute(route, scale)
+    const localU = (mu - route.points[0].u) / scale
+    const localW = mw - route.points[0].w
+    const last = local.points.length - 1
+    let least = Infinity
+    for (let i = 0; i < last && least > 0; i++) {
+      least = Math.min(least, runDistance(local, i, localU, localW, scale))
+      if (least > 0 && trimmedRun(local, i).end < trimmedRun(local, i).start) {
+        least = Math.min(least, reversalDistance(local, i, localU, localW, scale))
+      }
+    }
+    for (let i = 1; i < last && least > 0; i++) {
+      least = Math.min(least, transformedCornerDistance(local, i, localU, localW, scale))
+    }
+    return least
   }
 
   /**
@@ -451,22 +730,24 @@ export default class Flow extends Element<FlowProps, FlowOptions> {
    * thinner than `MIN_HIT`, so that a thin flow can be pointed at.
    */
   inRange(mouseX: number, mouseY: number, useFinalPosition: boolean): boolean {
-    return (
-      this.distance(mouseX, mouseY, useFinalPosition) <= reachOf(this.routeOf(useFinalPosition).t)
-    )
+    const route = this.routeOf(useFinalPosition)
+    const distance = this.distance(mouseX, mouseY, useFinalPosition)
+    return alongScale(route) === 1 ? distance <= reachOf(route.t) : Number.isFinite(distance)
   }
 
   inXRange(mouseX: number, useFinalPosition: boolean): boolean {
     const route = this.routeOf(useFinalPosition)
     const { x, width } = this.rect(bounds(route))
-    const reach = this.options.orientation === 'vertical' ? reachOf(route.t) : 0
+    const reach =
+      route.tAlong === undefined && this.options.orientation === 'vertical' ? reachOf(route.t) : 0
     return mouseX >= x - reach && mouseX <= x + width + reach
   }
 
   inYRange(mouseY: number, useFinalPosition: boolean): boolean {
     const route = this.routeOf(useFinalPosition)
     const { y, height } = this.rect(bounds(route))
-    const reach = this.options.orientation === 'vertical' ? 0 : reachOf(route.t)
+    const reach =
+      route.tAlong === undefined && this.options.orientation !== 'vertical' ? reachOf(route.t) : 0
     return mouseY >= y - reach && mouseY <= y + height + reach
   }
 
@@ -483,6 +764,13 @@ export default class Flow extends Element<FlowProps, FlowOptions> {
   }
 
   getRange(axis: 'x' | 'y'): number {
+    const route = this.routeOf(false)
+    if (route.tAlong !== undefined) {
+      const { x, y, width, height } = this.rect(bounds(route))
+      return axis === 'x'
+        ? Math.max(this.x - x, x + width - this.x)
+        : Math.max(this.y - y, y + height - this.y)
+    }
     const vertical = this.options.orientation === 'vertical'
     if (axis === 'x') return vertical ? this.width / 2 : 0
     return vertical ? 0 : this.height / 2

@@ -4,6 +4,7 @@ import Flow, { interpolateRoute } from './flow.js'
 
 function createContext() {
   return {
+    arc: vi.fn(),
     arcTo: vi.fn(),
     beginPath: vi.fn(),
     bezierCurveTo: vi.fn(),
@@ -19,13 +20,16 @@ function createContext() {
     lineWidth: 0,
     measureText: vi.fn().mockReturnValue({ width: 14 } as TextMetrics),
     moveTo: vi.fn(),
+    rect: vi.fn(),
     restore: vi.fn(),
     save: vi.fn(),
+    scale: vi.fn(),
     setLineDash: vi.fn(),
     stroke: vi.fn(),
     strokeStyle: '',
     textAlign: 'start',
     textBaseline: 'alphabetic',
+    translate: vi.fn(),
   } as unknown as CanvasRenderingContext2D
 }
 
@@ -276,6 +280,29 @@ describe('Flow', () => {
         y2: 50,
       })
 
+    it('pads a thin transformed run by its own width in CSS pixels', () => {
+      const flow = lane()
+      if (!flow.route) throw new Error('Expected a back-flow route')
+      flow.route = { ...flow.route, radius: 2, tAlong: 2 }
+      expect(flow.distance(327.25, 100, false)).toBeCloseTo(0.25)
+      expect(flow.inRange(327.25, 100, false)).toBe(true)
+      expect(flow.inRange(327.75, 100, false)).toBe(false)
+      expect(flow.inRange(230, 210.25, false)).toBe(false)
+      expect(flow.inXRange(327.5, false)).toBe(true)
+      expect(flow.inXRange(328, false)).toBe(false)
+      expect(flow.inYRange(210, false)).toBe(true)
+      expect(flow.inYRange(211, false)).toBe(false)
+    })
+
+    it('picks just outside a thin transformed turn in CSS pixels', () => {
+      const flow = lane()
+      if (!flow.route) throw new Error('Expected a back-flow route')
+      flow.route = { ...flow.route, tAlong: 2 }
+      const [x, y] = [327.1837, 58.3072]
+      expect(flow.distance(x, y, false)).toBeCloseTo(0.3)
+      expect(flow.inRange(x, y, false)).toBe(true)
+    })
+
     it('has butt ends: nothing beyond the points that the route starts and ends at', () => {
       const flow = lane()
       expect(flow.inRange(301, 50, false)).toBe(true)
@@ -490,6 +517,34 @@ describe('Flow', () => {
       const [shown, total] = (context.setLineDash as ReturnType<typeof vi.fn>).mock.calls[0][0]
       expect(shown).toBeGreaterThan(0)
       expect(shown).toBeCloseTo((total - 1) / 2, 8)
+    })
+
+    it('reveals a transformed stroke using both corner radii in local coordinates', () => {
+      const context = createContext()
+      const flow = backFlow()
+      if (!flow.route) throw new Error('Expected a back-flow route')
+      flow.route = { ...flow.route, radius2: 20, tAlong: 40 }
+      flow.progress = 0.5
+      flow.draw(context)
+
+      const length = 3 + 118 + 90 + 100 + 7 + 72 * (Math.PI / 2)
+      const lastRun = vi.mocked(context.rect).mock.calls[2]
+      expect(lastRun[2]).toBeCloseTo(length / 2 - 3 - 118 - 16 * Math.PI)
+      expect(context.fill).toHaveBeenCalledTimes(1)
+      expect(context.stroke).not.toHaveBeenCalled()
+      expect(context.translate).toHaveBeenCalledWith(300, 50)
+      expect(context.scale).toHaveBeenCalledWith(2, 1)
+      expect(context.restore).toHaveBeenCalledTimes(2)
+    })
+
+    it('ends at the final turn when it consumes the target leg', () => {
+      const context = createContext()
+      const flow = backFlow()
+      if (!flow.route) throw new Error('Expected a back-flow route')
+      flow.route = { ...flow.route, radius2: 26 + 1e-10 }
+      flow.draw(context)
+      expect(context.arcTo).toHaveBeenLastCalledWith(74, 60, 100, 60, 26 + 1e-10)
+      expect(context.lineTo).not.toHaveBeenCalled()
     })
 
     it('draws nothing before the animation starts', () => {
@@ -820,6 +875,18 @@ describe('interpolateRoute', () => {
     // the turns at the target start from the first radius
     expect(interpolateRoute(lane(200), lane(300, 32), 0.5)).toEqual(lane(250, 24))
     expect(interpolateRoute(lane(200), lane(300), 0.5)?.radius2).toBeUndefined()
+    const zoomed = { ...lane(300, 64), radius: 32, t: 40, tAlong: 20 }
+    for (const [from, to] of [
+      [lane(200), zoomed],
+      [zoomed, lane(200)],
+    ]) {
+      expect(interpolateRoute(from, to, 0.5)).toMatchObject({
+        radius: 24,
+        radius2: 40,
+        t: 30,
+        tAlong: 20,
+      })
+    }
     expect(interpolateRoute(undefined, direct, 0.5)).toBe(direct)
     expect(interpolateRoute(direct, undefined, 0.25)).toBe(direct)
   })
