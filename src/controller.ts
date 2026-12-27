@@ -1,4 +1,4 @@
-import type { ActiveElement, ChartMeta, Color, Element } from 'chart.js'
+import type { ActiveElement, ChartArea, ChartMeta, Color, Element } from 'chart.js'
 import type Flow from './flow.js'
 import type { Geometry } from './lib/geometry.js'
 import type { Plan, PlanLink } from './lib/topology.js'
@@ -22,6 +22,7 @@ import { drawLabel, resolveNodeOption } from './labels.js'
 import { getParsedData } from './lib/core.js'
 import { computeGeometry } from './lib/geometry.js'
 import { toTextLines } from './lib/helpers.js'
+import { axisMap, placeGeometry } from './lib/place.js'
 import { buildTopology, flowKeys } from './lib/topology.js'
 import NodeElement from './node.js'
 
@@ -142,6 +143,25 @@ function columnAxis(ctx: any): 'x' | 'y' {
 // Chart.js must not call their function form with its own scriptable context.
 const NODE_SCOPED_OPTIONS = new Set(['nodeMinSize', 'nodePadding'])
 
+/** Whether a scale shows something else than the whole drawing, 0 to 1. */
+function isZoomed(scale: { max: number; min: number } | undefined) {
+  return !!scale && (scale.min !== 0 || scale.max !== 1)
+}
+
+/**
+ * The dataset clipping of Chart.js: while zoomed, a zoomed axis is clipped to
+ * the chart area and the outline of the bars, and the other one not at all, so
+ * that the labels outside the outermost columns are not cut.
+ */
+function datasetClip({ chart, datasetIndex }: { chart: Chart; datasetIndex: number }) {
+  const { controller, xScale, yScale } = chart.getDatasetMeta(datasetIndex)
+  const [x, y] = [isZoomed(xScale), isZoomed(yScale)]
+  if (!x && !y) return false
+  const { borderWidth = 0 } = (controller as SankeyController).options
+  const [left, top] = [x && borderWidth, y && borderWidth]
+  return { bottom: top, left, right: left, top }
+}
+
 export default class SankeyController extends DatasetController {
   static readonly id = 'sankey'
 
@@ -189,6 +209,7 @@ export default class SankeyController extends DatasetController {
     },
     borderColor: 'black',
     borderWidth: 1,
+    clip: datasetClip,
     color: 'black',
     dataElementType: 'flow',
     modeX: 'edge',
@@ -227,7 +248,6 @@ export default class SankeyController extends DatasetController {
 
   static readonly overrides = {
     datasets: {
-      clip: false,
       parsing: { flow: 'flow', from: 'from', to: 'to' },
     },
     interaction: {
@@ -261,10 +281,11 @@ export default class SankeyController extends DatasetController {
         },
       },
     },
-    // The scales are not used for positioning; they only stay out of the way.
+    // The layout does not use the scales: they place the finished drawing, and so
+    // choose the part that is shown, from 0 to 1 with 0 at the top and at the left.
     scales: {
       x: { display: false, type: 'linear' },
-      y: { display: false, type: 'linear' },
+      y: { display: false, reverse: true, type: 'linear' },
     },
   }
 
@@ -274,6 +295,8 @@ export default class SankeyController extends DatasetController {
   private _plan: Plan | undefined
   private _planKey: string | undefined
   private _geometry: Geometry | undefined
+  // The geometry before the scales moved it.
+  private _layout: Geometry | undefined
   // Orientation used by the previous update; undefined until the first one.
   private _orientation: SankeyOrientation | undefined
 
@@ -358,13 +381,19 @@ export default class SankeyController extends DatasetController {
     if (chart.tooltip?._active) chart.tooltip._active = follow(chart.tooltip._active)
   }
 
+  /** Both scales cover the whole drawing, whatever the data is. */
+  override getMinMax() {
+    return { max: 1, min: 0 }
+  }
+
   override update(mode: any) {
     const { data } = this._cachedMeta as ChartMeta<'sankey', Flow>
     const orientation = this.options.orientation ?? 'horizontal'
 
     // The chart area is final here (title, legend and layout padding already
     // taken off), so the layout can be done in pixels.
-    this._geometry = this._computeGeometry()
+    this._layout = this._computeGeometry()
+    this._geometry = this._layout && this._place(this._layout)
 
     // Geometry (of the flows and of the nodes) is only meaningful together
     // with the orientation it was computed for, so it must not be tweened from
@@ -393,6 +422,21 @@ export default class SankeyController extends DatasetController {
   override initialize() {
     super.initialize()
     keepNodesActive(this.chart)
+  }
+
+  /** Moves the layout to where the scales put it; at 0 to 1 it stays as it is. */
+  private _place(layout: Geometry) {
+    const { xScale, yScale } = this._cachedMeta
+    const zoomed = isZoomed(xScale) || isZoomed(yScale)
+    ;(this._cachedMeta as AnyObject).clipped = zoomed
+    if (!zoomed || !xScale || !yScale) return layout
+    const { bottom, left, right, top } = this.chart.chartArea
+    return placeGeometry(
+      layout,
+      axisMap(xScale, left, right),
+      axisMap(yScale, top, bottom),
+      this.options.orientation === 'vertical'
+    )
   }
 
   /** The elements of the nodes, `meta.nodes`; none before the first update. */
@@ -429,15 +473,20 @@ export default class SankeyController extends DatasetController {
       const rect = geometry.nodes.get(node.key)
       if (!rect) continue
       // A new options object every time: Chart.js writes onto the one an element has.
-      const props = { ...rect, node, options: { borderColor, borderWidth } }
+      const props = { ...rect, node, options: { borderColor, borderWidth }, view: this._view() }
       nodes.push(this._updateNode(old.get(node.key), props, mode))
     }
     meta.nodes = nodes
   }
 
+  /** The chart area while only a part of the drawing is shown, else nothing. */
+  private _view() {
+    return (this._cachedMeta as AnyObject).clipped ? this.chart.chartArea : undefined
+  }
+
   private _updateNode(
     element: NodeElement | undefined,
-    props: NodeProps & { node: SankeyNode; options: NodeOptions },
+    props: NodeProps & { node: SankeyNode; options: NodeOptions; view?: ChartArea },
     mode: UpdateMode
   ) {
     if (!element) {
@@ -559,6 +608,7 @@ export default class SankeyController extends DatasetController {
           options: this.resolveDataElementOptions(i, mode),
           progress: mode === 'reset' ? 0 : 1,
           to: link.to,
+          view: this._view(),
           ...geometry.flows[i],
         },
         mode
@@ -581,7 +631,8 @@ export default class SankeyController extends DatasetController {
     const labels = options.labels
     const { borderWidth = 1, orientation = 'horizontal' } = options
     const defaultFont = options.font ?? this.chart.options.font ?? Chart.defaults.font
-    const rects = this._geometry?.nodes
+    // the side of an automatic label comes from the layout: it stays while panning
+    const rects = this._layout?.nodes
 
     if (!rects) return
 

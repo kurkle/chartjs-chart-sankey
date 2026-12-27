@@ -61,6 +61,7 @@ export default defineConfig({
             { label: 'Node Padding', link: '/samples/node-padding/' },
             { label: 'Parsing', link: '/samples/parsing/' },
             { label: 'Refugee Hosting', link: '/samples/refugee-hosting-2025/' },
+            { label: 'Scroll', link: '/samples/scroll/' },
             { label: 'Tree', link: '/samples/tree/' },
             { label: 'U.S. Energy Consumption', link: '/samples/us-energy-2023/' },
             { label: 'Vertical', link: '/samples/vertical/' },

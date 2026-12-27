@@ -189,7 +189,7 @@ See the [Node Align sample](/samples/node-align/) for the four values side by si
 
 Only the drawn bar is stretched — the underlying data isn't. When a node's natural size (in flow units, converted to pixels) is smaller than `nodeMinSize`, its bar grows to `nodeMinSize` symmetrically around the node's real position: half the growth extends above/left, half below/right. The node's label follows the same stretched rectangle. The flows attached to the node keep their exact proportional height and still connect at the same points they always did — stretching the bar doesn't move or resize any flow, so a bar that grew to be visible can still have flows that are their own hairline thickness inside it.
 
-Space for the stretch is reserved during layout, so a stretched bar does not overlap a neighboring node — the gap between two stretched bars in the same column still respects the requested `nodePadding`, with every `nodeAlign` and `nodePaddingMode`.
+Space for the stretch is reserved during layout, so a stretched bar does not overlap a neighboring node — the gap between two stretched bars in the same column still respects the requested `nodePadding`, with every `nodeAlign` and `nodePaddingMode`. Minimum sizes that do not fit reach outside the chart area; see [Visible part](#visible-part) for a chart that is zoomed.
 
 `nodeMinSize` makes the *node* visible, not the *flow*. A flow of 0.37 arriving at a 6px node bar is still a hairline inside that bar — if the flow itself needs to be visible, the data needs a minimum applied before charting (e.g. clamped upstream), and that's usually worth calling out in a label rather than silently distorting the chart.
 
@@ -236,7 +236,7 @@ The default `interaction` of a sankey chart is `{ mode: 'sankey', intersect: tru
 
 Where no flow is hit, the `'sankey'` mode finds the bar of a node; a flow wins wherever both are hit, also where a flow is painted over the bar of its node. Nodes are found only by the `'sankey'` mode with `intersect`, in a chart whose visible datasets are all sankey datasets: with `mode: 'nearest'`, without `intersect` or beside another chart type no node is found.
 
-The default tooltip of a node has no title and one line, the label of the node (`labels`, or its key) and its total: one number when the node has flows on one side only or when its flows in and out are equal (`B: 30`), and both when they differ (`B: 30 in, 25 out`). It points at the centre of the bar as it is drawn, also while the bar moves.
+The default tooltip of a node has no title and one line, the label of the node (`labels`, or its key) and its total: one number when the node has flows on one side only or when its flows in and out are equal (`B: 30`), and both when they differ (`B: 30 in, 25 out`). It points at the centre of the bar as it is drawn, also while the bar moves. In a [zoomed](#visible-part) chart, the tooltip of a bar or a flow that is partly outside the chart area points inside the area.
 
 A node is an item like a flow, whose `element` is the exported `NodeElement`, with an `index` past the last row and no `raw` or `parsed`. Tooltip callbacks, tooltip filters and `onHover`/`onClick` get these items too, so code that reads `context.raw` must tell the two apart first:
 
@@ -252,6 +252,26 @@ const label = (context) =>
 Scriptable options of the flows are not called for a node; its colour in the tooltip is the one it is drawn in.
 
 Limits: a node is found only by the pointer, `chart.setActiveElements` does nothing for a node item (for example one from `getActiveElements()` of another chart), and the tooltip of a node is hidden when the node is outside the chart area.
+
+## Visible part
+
+The `x` and `y` scales choose the part of the chart that is shown. Both run from `0` to `1` over the whole drawing, with `0` at the top and at the left, and are hidden. `y: { min: 0, max: 0.15 }` shows the first 15 %:
+
+```js
+options: {
+  scales: {
+    y: { min: 0, max: 0.15 },
+  },
+}
+```
+
+The drawing is laid out in the whole chart area and the scales then move and enlarge all of it: every column by the same amount, and gaps, bars and minimum sizes with everything else, so `nodePadding` and `nodeMinSize` are not exact pixels while zoomed. Labels and borders keep their size. While a scale shows something else than `0` to `1`, what is outside the chart area is neither drawn nor found by the `'sankey'` interaction mode; an axis that is not zoomed is not cut.
+
+A chart that already sets `min` or `max` on a scale, or uses the zoom plugin, is now drawn differently, as these had no effect since 0.20.0.
+
+The package handles no input itself. [chartjs-plugin-zoom](https://www.chartjs.org/chartjs-plugin-zoom/latest/) pans and zooms a sankey chart as it does other charts; set its `limits` to `{ min: 0, max: 1 }` for both scales. A vertical swipe on a chart that pans along `y` does not scroll the page, so leave room beside or around the chart. See the [Scroll sample](/samples/scroll/).
+
+When the minimum sizes do not fit (`nodeMinSize`), the drawing reaches outside the chart area at `0` to `1`, so part of it lies below `0` and above `1`. It can be panned there when the `limits` allow values outside that range. For a chart that is meant to be zoomed, leave `nodeMinSize` out: the whole drawing then fits at `0` to `1`, and zooming in makes the small nodes readable.
 
 ## Updating a chart
 

@@ -3,7 +3,7 @@ import type Flow from './flow.js'
 import type NodeElement from './node.js'
 
 import { Interaction } from 'chart.js'
-import { getRelativePosition } from 'chart.js/helpers'
+import { _isPointInArea, getRelativePosition } from 'chart.js/helpers'
 
 /**
  * The interaction mode of a sankey chart, `'sankey'`: of the flows that are hit at the
@@ -29,7 +29,14 @@ export const sankeyMode: InteractionModeFunction = (
   const { x, y } = getRelativePosition(e, chart)
   let best: InteractionItem | undefined
   let [bestBand, bestCenter] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY]
-  for (const meta of metas) {
+  // a zoomed chart is clipped: outside the chart area nothing of it is drawn
+  // (the helper, as Chart.js 3.3.0 has no `chart.isPointInArea`)
+  const found = metas.filter(
+    (meta) =>
+      !(meta as unknown as { clipped?: boolean }).clipped ||
+      _isPointInArea({ x, y }, chart.chartArea)
+  )
+  for (const meta of found) {
     meta.data.forEach((element, index) => {
       const flow = element as unknown as Flow & { skip?: boolean }
       if (flow.skip || !flow.inRange(x, y, !!useFinalPosition)) return
@@ -44,7 +51,7 @@ export const sankeyMode: InteractionModeFunction = (
     })
   }
   if (best) return [best]
-  for (const meta of metas) {
+  for (const meta of found) {
     const nodes = ((meta as unknown as { nodes?: NodeElement[] }).nodes ?? []) as NodeElement[]
     const i = nodes.findIndex((node) => node.inRange(x, y, !!useFinalPosition))
     if (i >= 0)
