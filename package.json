@@ -75,7 +75,8 @@
   },
   "scripts": {
     "autobuild": "rollup -c -w",
-    "build": "rollup -c && tsc -p tsconfig.json --emitDeclarationOnly && kurkle-build-cjs-types",
+    "build": "npm run build:bundles && tsc -p tsconfig.json --emitDeclarationOnly && kurkle-build-cjs-types",
+    "build:bundles": "rollup -c",
     "dev": "vitest --config vitest.browser.config.ts",
     "docs": "npm run build && astro build",
     "docs:dev": "npm run build && astro dev",
