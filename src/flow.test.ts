@@ -303,6 +303,34 @@ describe('Flow', () => {
       expect(flow.inRange(x, y, false)).toBe(true)
     })
 
+    it.each([
+      { t: 20, tAlong: 2, x: 200, y: 120 },
+      { t: 2, tAlong: 40, x: 200, y: 120 },
+      { t: 2, tAlong: 2 * (1 + Number.EPSILON), x: 200, y: 120 },
+      { t: 2, tAlong: 2 * (1 + Number.EPSILON), x: 310, y: 66 },
+    ])('skips the chord search at ($x, $y) with widths $t and $tAlong', ({ t, tAlong, x, y }) => {
+      const flow = lane()
+      if (!flow.route) throw new Error('Expected a back-flow route')
+      flow.route = { ...flow.route, t, tAlong }
+      const cos = vi.spyOn(Math, 'cos')
+      try {
+        expect(flow.distance(x, y, false)).toBe(Infinity)
+        expect(cos.mock.calls.length).toBe(0)
+      } finally {
+        cos.mockRestore()
+      }
+    })
+
+    it('picks within the reach of a thin turn stretched along the flow', () => {
+      const flow = lane()
+      if (!flow.route) throw new Error('Expected a back-flow route')
+      flow.route = { ...flow.route, t: 2, tAlong: 4 }
+      expect(flow.distance(318.131, 53.8, false)).toBeCloseTo(0.2, 1)
+      expect(flow.inRange(318.131, 53.8, false)).toBe(true)
+      expect(flow.inRange(309.1, 53.35, false)).toBe(true)
+      expect(flow.inRange(318.176, 53.711, false)).toBe(false)
+    })
+
     it('has butt ends: nothing beyond the points that the route starts and ends at', () => {
       const flow = lane()
       expect(flow.inRange(301, 50, false)).toBe(true)
