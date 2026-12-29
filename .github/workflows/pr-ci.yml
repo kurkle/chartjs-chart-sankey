@@ -41,7 +41,7 @@ jobs:
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           pattern: "./dist/*.{js,cjs}"
-          build-script: "npm run build"
+          build-script: "npm run build:bundles"
           install-script: >-
             bash -c "
             if cmp -s package-lock.json node_modules/.compressed-size-package-lock.json; then
