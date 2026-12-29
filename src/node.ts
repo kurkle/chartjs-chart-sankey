@@ -1,4 +1,5 @@
 import type { ChartArea } from 'chart.js'
+import type Flow from './flow.js'
 import type { NodeOptions, NodeProps, SankeyNode } from './types.js'
 
 import { Element } from 'chart.js'
@@ -18,6 +19,7 @@ export default class NodeElement extends Element<NodeProps, NodeOptions> {
   width = 0
   height = 0
   node?: SankeyNode
+  highlightedFlows: Flow[] = []
   /** The chart area while the chart is zoomed; the tooltip stays inside it */
   view?: ChartArea
 

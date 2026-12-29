@@ -251,7 +251,7 @@ const label = (context) =>
     : `${context.raw.from} -> ${context.raw.to}`
 ```
 
-Scriptable options of the flows are not called for a node; its colour in the tooltip is the one it is drawn in.
+Hovering a node highlights its incoming and outgoing flows and the bars at their other ends. Each flow uses its own hover colors. The tooltip swatch samples the node bar color when the tooltip updates, so with color animation enabled the swatch can show the color at the start of the transition until the next tooltip update.
 
 Limits: a node is found only by the pointer, `chart.setActiveElements` does nothing for a node item (for example one from `getActiveElements()` of another chart), and the tooltip of a node is hidden when the node is outside the chart area.
 

@@ -60,14 +60,14 @@
   - and a unit test of `tooltipPosition` in `src/node.test.ts`; `hit.spec.js` and `thin-hit.spec.js` are not edited
 - [x] 6.2 `NodeElement.tooltipPosition` is `getCenterPoint`
 - [x] 6.3 The `'sankey'` mode tests `meta.nodes` when no flow is hit, with index `meta.data.length + i`
-- [x] 6.4 The controller's `getLabelAndValue`, `getStyle`, `setHoverStyle` and `removeHoverStyle` for node items, going by the element where it is given, an index past the rows a node only when the node exists, nothing for a node no longer in `meta.nodes` or an item without an element; the colour rule of `draw()` in one helper that `getStyle` uses too; the default `label` callback for a node built from `context.label` and `context.formattedValue`
+- [x] 6.4 Resolve node items by element where available and accept an index past the rows as a node only when that node exists. Share the colour rule of `draw()` with `getStyle` and build the default node `label` from `context.label` and `context.formattedValue`. Ignore missing elements in both hover methods and stale nodes when setting hover. P7 sets styles for each incident flow with its own row and lets stale nodes release remembered flows that are still present.
 - [x] 6.5 `NodeElement`, which P5 imports and registers in `docs/chart-runtime.js`, added to the `globals` it gives the samples; the tooltip callbacks of `refugee-hosting-2025.md` and `us-energy-2023.md` handle nodes
 - [x] 6.6 `usage.mdx`: nodes are found where no flow is; the default tooltip of a node; the rule `context.element instanceof NodeElement`; that callbacks, filters and `onHover`/`onClick` now get node items; the limits (no node from `setActiveElements`, hidden outside the chart area). The pull request says the same under "Behaviour change" and links #55 as related
 - [x] 6.7 Every existing test passes and no reference image changes
 
 ## 7. P7: hovering a node highlights its flows
 
-- [ ] 7.1 Browser spec `test/specs/node-hover.spec.js` that fails, with `animation: false`:
+- [x] 7.1 Browser spec `test/specs/node-hover.spec.js` that fails, with `animation: false`:
   - hovering a node: every flow of the node is active and has its hover colours, no other flow is, and the colour of the node is a hover colour
   - the mouse out: everything is back to its colours
   - from a node onto one of its flows: only that flow is active
@@ -76,6 +76,6 @@
   - a flow from a node to itself is set once
   - the data replaced while node A is hovered so that A's flows are other rows: only the new flows of A are active, and after the mouse leaves none is
   - the data replaced while a node is hovered so that the node is gone: nothing throws and no flow stays active
-- [ ] 7.2 `setHoverStyle` of a node sets the hover style of its flows, each once, and keeps those elements on the node element; `removeHoverStyle` removes it from exactly those still in `meta.data`
-- [ ] 7.3 `usage.mdx`: hovering a node highlights its flows and, through them, the bars at their other ends
-- [ ] 7.4 Archive the change: `openspec archive add-node-elements --yes`
+- [x] 7.2 `setHoverStyle` of a node sets the hover style of its flows, each once, and keeps those elements on the node element; `removeHoverStyle` removes it from exactly those still in `meta.data`
+- [x] 7.3 `usage.mdx`: hovering a node highlights its flows and, through them, the bars at their other ends
+- [x] 7.4 Archive the change: `openspec archive add-node-elements --yes`
