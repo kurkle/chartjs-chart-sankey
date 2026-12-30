@@ -1,8 +1,10 @@
+# node-interaction Specification
+
 ## Purpose
 
 What pointing at a node of a Sankey chart gives: its tooltip, the items that tooltip callbacks and event handlers receive for it, and the flows it highlights.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A node has a tooltip
 
@@ -80,9 +82,9 @@ Tooltip callbacks, tooltip filters and `onHover`/`onClick` SHALL receive for a n
 - **WHEN** a node is hovered
 - **THEN** `chart.getActiveElements()` has one item whose element is the node element of that node
 
-### Requirement: Pointing at a node resolves no flow options
+### Requirement: Flow options resolve with their own data rows
 
-Hovering a node or showing its tooltip SHALL NOT resolve the options of a flow, so scriptable flow options that read the data row do not run without a row.
+Hovering a node SHALL resolve hover options in the context of each highlighted flow's own data row. The node tooltip SHALL derive its color from the flow elements without resolving flow options with the node's index.
 
 #### Scenario: A scriptable colour that reads the row
 

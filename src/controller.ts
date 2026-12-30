@@ -17,7 +17,12 @@ import { Animations, Chart, DatasetController } from 'chart.js'
 import { _longestText, toFont, valueOrDefault } from 'chart.js/helpers'
 
 import { interpolateRoute } from './flow.js'
-import { keepNodesActive, registerSankeyMode } from './interaction.js'
+import {
+  keepNodesActive,
+  refreshStaleTooltip,
+  registerSankeyMode,
+  staleTooltip,
+} from './interaction.js'
 import { drawLabel, resolveNodeOption } from './labels.js'
 import { getParsedData } from './lib/core.js'
 import { computeGeometry } from './lib/geometry.js'
@@ -366,11 +371,21 @@ export default class SankeyController extends DatasetController {
     flowKeys(plan.links).forEach((key, j) => {
       elements[j] = old.get(key) ?? new this.dataElementType()
     })
-    const flows = new Set<unknown>(old.values())
+    this._followActive(new Set(old.values()), (flow) => elements.indexOf(flow as Flow))
+  }
+
+  /**
+   * Moves the active items of the chart and of its tooltip that hold one of
+   * `moved` to the index `indexOf` gives its element, or drops them at -1. A
+   * tooltip that loses an item is refreshed later in the update: Chart.js would
+   * find nothing left to drop, and would not redraw it if a plugin cancels the
+   * event replay.
+   */
+  private _followActive(moved: Set<unknown>, indexOf: (element: unknown) => number) {
     const follow = (items: ActiveElement[]) =>
       items.flatMap((item) => {
-        if (!flows.has(item.element)) return [item]
-        const index = elements.indexOf(item.element as Flow)
+        if (!moved.has(item.element)) return [item]
+        const index = indexOf(item.element)
         return index < 0 ? [] : [{ ...item, index }]
       })
     const chart = this.chart as unknown as {
@@ -378,7 +393,11 @@ export default class SankeyController extends DatasetController {
       tooltip?: { _active?: ActiveElement[] }
     }
     chart._active = follow(chart._active)
-    if (chart.tooltip?._active) chart.tooltip._active = follow(chart.tooltip._active)
+    const { tooltip } = chart
+    if (!tooltip?._active) return
+    const count = tooltip._active.length
+    tooltip._active = follow(tooltip._active)
+    if (tooltip._active.length < count) staleTooltip(this.chart)
   }
 
   /** Both scales cover the whole drawing, whatever the data is. */
@@ -389,6 +408,19 @@ export default class SankeyController extends DatasetController {
   override update(mode: any) {
     const { data } = this._cachedMeta as ChartMeta<'sankey', Flow>
     const orientation = this.options.orientation ?? 'horizontal'
+
+    // A hidden dataset or a node that left the data keeps no highlight. A new
+    // plan has new node objects, so a node that stays is known by its key.
+    const oldNodes = this._nodeElements()
+    oldNodes.forEach((element) => {
+      if (
+        element.highlightedFlows.length &&
+        (!this.chart.isDatasetVisible(this.index) ||
+          !this._plan?.nodes.has(element.node?.key ?? ''))
+      ) {
+        this.removeHoverStyle(element, this.index, 0)
+      }
+    })
 
     // The chart area is final here (title, legend and layout padding already
     // taken off), so the layout can be done in pixels.
@@ -417,11 +449,23 @@ export default class SankeyController extends DatasetController {
     }
     this.updateElements(data, 0, data.length, mode)
     this._updateNodes(mode)
+
+    // The rows and the places of the nodes can have changed under the pointer,
+    // and Chart.js does not set the hover again if a plugin cancels its replay.
+    const nodes = this._nodeElements()
+    this._followActive(new Set(oldNodes), (element) => {
+      const place = nodes.indexOf(element as NodeElement)
+      return place < 0 ? -1 : data.length + place
+    })
+    for (const element of nodes) {
+      if (element.active) this._highlightFlows(element, this.index)
+    }
   }
 
   override initialize() {
     super.initialize()
     keepNodesActive(this.chart)
+    refreshStaleTooltip(this.chart)
   }
 
   /** Moves the layout to where the scales put it; at 0 to 1 it stays as it is. */
@@ -605,7 +649,7 @@ export default class SankeyController extends DatasetController {
         {
           flow: link.flow,
           from: link.from,
-          options: this.resolveDataElementOptions(i, mode),
+          options: this.resolveDataElementOptions(i, elems[i].active ? 'active' : mode),
           progress: mode === 'reset' ? 0 : 1,
           to: link.to,
           view: this._view(),
@@ -741,18 +785,40 @@ export default class SankeyController extends DatasetController {
     return { backgroundColor: color ?? 'black', borderColor: color ?? 'black', borderWidth: 0 }
   }
 
-  /** A node is only marked: its colours come from its flows. A node that is gone, or an item without an element, does nothing. */
   override setHoverStyle(element: Element, datasetIndex: number, index: number) {
-    this._setNodeActive(element, true, () => super.setHoverStyle(element, datasetIndex, index))
+    if (!element) return
+    if (!(element instanceof NodeElement)) return super.setHoverStyle(element, datasetIndex, index)
+    if (!element.node || !this._nodeElements().includes(element)) return
+
+    this.removeHoverStyle(element, datasetIndex, index)
+    element.active = true
+    this._highlightFlows(element, datasetIndex)
+  }
+
+  /** Gives the flows of the node the hover style, each once, and remembers them on it. */
+  private _highlightFlows(element: NodeElement, datasetIndex: number) {
+    const { from = [], to = [] } = element.node ?? {}
+    const data = this._cachedMeta.data as Flow[]
+    const rows = new Set([...from, ...to].map(({ index }) => index))
+    element.highlightedFlows = [...rows].map((row) => {
+      if (!data[row].active) super.setHoverStyle(data[row], datasetIndex, row)
+      return data[row]
+    })
   }
 
   override removeHoverStyle(element: Element, datasetIndex: number, index: number) {
-    this._setNodeActive(element, false, () => super.removeHoverStyle(element, datasetIndex, index))
-  }
-
-  private _setNodeActive(element: Element | undefined, active: boolean, flow: () => void) {
     if (!element) return
-    if (!(element instanceof NodeElement)) return flow()
-    if (this._nodeElements().includes(element)) element.active = active
+    if (!(element instanceof NodeElement))
+      return super.removeHoverStyle(element, datasetIndex, index)
+
+    element.active = false
+    if (!element.highlightedFlows.length) return
+
+    const data = this._cachedMeta.data as Flow[]
+    const highlighted = new Set(element.highlightedFlows)
+    data.forEach((flow, row) => {
+      if (highlighted.has(flow)) super.removeHoverStyle(flow, datasetIndex, row)
+    })
+    element.highlightedFlows = []
   }
 }

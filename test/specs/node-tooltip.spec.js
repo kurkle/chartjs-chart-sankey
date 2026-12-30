@@ -157,16 +157,19 @@ describe('the tooltip of a node', () => {
     expect(onFlow).toBeGreaterThan(0)
   })
 
-  it('does not resolve the scriptable options of a flow, and gives the colour of the node', async () => {
-    const colors = { A: '#aa0000', B: '#00bb00', C: '#0000cc' }
+  it('resolves scriptable flow colors with a data row and gives the hover color of the node', async () => {
+    const colors = { A: '#aa0000', B: '#00bb00' }
+    const hoverColorFrom = (context) => colors[context.dataset.data[context.dataIndex].from]
     const chart = build({
       dataset: {
-        colorFrom: (context) => colors[context.dataset.data[context.dataIndex].from],
+        colorFrom: '#555555',
         colorTo: '#888888',
+        hoverColorFrom,
       },
     })
     await move(chart, bareSpot(chart, 'B'))
     expect(lines(chart)).toEqual(['B: 30'])
+    expect(meta(chart).data.map((flow) => flow.options.colorFrom)).toEqual(['#aa0000', '#00bb00'])
     // B is the target of A -> B and the source of B -> C, which is the last flow to colour it
     expect(chart.tooltip.labelColors[0].backgroundColor).toBe('#00bb00')
   })
@@ -295,7 +298,9 @@ describe('the tooltip of a node', () => {
   })
 
   it('keeps the colour of the node when the data is replaced while it is hovered', async () => {
-    const chart = build({ dataset: { colorFrom: 'red', colorTo: 'green' } })
+    const chart = build({
+      dataset: { colorFrom: 'red', colorTo: 'green', hoverColorFrom: 'orange' },
+    })
     await move(chart, bareSpot(chart, 'B'))
     chart.data.datasets[0].data = [
       { flow: 10, from: 'X', to: 'B' },
@@ -304,7 +309,7 @@ describe('the tooltip of a node', () => {
     ]
     chart.update()
     chart.tooltip.update(true)
-    expect(chart.tooltip.labelColors[0].backgroundColor).toBe('red')
+    expect(chart.tooltip.labelColors[0].backgroundColor).toBe('orange')
   })
 
   it('throws nothing for a legend with usePointStyle and an empty dataset', () => {
