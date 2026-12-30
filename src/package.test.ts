@@ -20,4 +20,12 @@ describe('package metadata', () => {
 
     expect(pkg.scripts.prepack).toBe('npm run build')
   })
+
+  it('runs the SonarCloud scan with the Java the GitHub runner already has', () => {
+    const properties = readFileSync('sonar-project.properties', 'utf8')
+
+    expect(properties).toMatch(
+      /^sonar\.scanner\.javaExePath=\$\{env\.JAVA_HOME_21_X64\}\/bin\/java$/m
+    )
+  })
 })
