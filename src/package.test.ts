@@ -28,4 +28,10 @@ describe('package metadata', () => {
       /^sonar\.scanner\.javaExePath=\$\{env\.JAVA_HOME_21_X64\}\/bin\/java$/m
     )
   })
+
+  it('runs the SonarCloud scan with the Node.js the CI job already installs', () => {
+    const properties = readFileSync('sonar-project.properties', 'utf8')
+
+    expect(properties).toMatch(/^sonar\.scanner\.skipNodeProvisioning=true$/m)
+  })
 })
