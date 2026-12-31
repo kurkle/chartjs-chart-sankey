@@ -152,6 +152,25 @@ describe('node hover', () => {
     expectHighlights(chart, [])
   })
 
+  it('clears the node highlight when its dataset is hidden and shown and a plugin cancels event replay', async () => {
+    const beforeEvent = vi.fn((_chart, { replay }) => (replay ? false : undefined))
+    const chart = build(rows, [{ beforeEvent, id: 'cancel-replay' }])
+
+    await triggerMouseEvent(chart, 'mousemove', bareSpot(chart, 'B'))
+    expectHighlights(chart, [0, 1])
+
+    beforeEvent.mockClear()
+    chart.hide(0)
+    chart.show(0)
+
+    expect(beforeEvent.mock.calls.some(([, { replay }]) => replay)).toBe(true)
+    expectHighlights(chart, [])
+    expect(node(chart, 'B').active).toBe(false)
+    expect(node(chart, 'A').node.color).toBe('red')
+    expect(node(chart, 'B').node.color).toBe('red')
+    expect(node(chart, 'C').node.color).toBe('blue')
+  })
+
   it.each([
     ['node', (chart) => bareSpot(chart, 'B')],
     ['flow', (chart) => meta(chart).data[0].getCenterPoint()],
