@@ -157,6 +157,36 @@ describe('the tooltip of a node', () => {
     expect(onFlow).toBeGreaterThan(0)
   })
 
+  it('gives a thin flow within its hit tolerance inside a bar, and the node beyond it', async () => {
+    const chart = build({ dataset: { borderWidth: 0 } }, [
+      { flow: 501, from: 'A', to: 'B' },
+      { flow: 250, from: 'B', to: 'C' },
+      { flow: 1, from: 'B', to: 'D' },
+      { flow: 250, from: 'B', to: 'E' },
+    ])
+    const bar = node(chart, 'B')
+    const thin = meta(chart).data[2]
+    const edge = bar.x + bar.width
+    const y = Math.round(thin.y + thin.height / 2)
+
+    expect(thin.height).toBeGreaterThan(0)
+    expect(thin.height).toBeLessThan(0.8)
+    expect(thin.x).toBeCloseTo(edge)
+    expect(edge).toBe(Math.round(edge))
+    expect(bar.width).toBeGreaterThan(3)
+    expect(y).toBeGreaterThan(bar.y)
+    expect(y).toBeLessThan(bar.y + bar.height)
+
+    // One pixel before the flow starts is outside its painted band but within hit tolerance.
+    await move(chart, { x: edge - 1, y })
+    expect(chart.getActiveElements().map((i) => i.element)).toEqual([thin])
+    expect(lines(chart)).toEqual(['B -> D: 1'])
+
+    await move(chart, { x: edge - 3, y })
+    expect(chart.getActiveElements().map((i) => i.element)).toEqual([bar])
+    expect(lines(chart)).toEqual(['B: 501'])
+  })
+
   it('resolves scriptable flow colors with a data row and gives the hover color of the node', async () => {
     const colors = { A: '#aa0000', B: '#00bb00' }
     const hoverColorFrom = (context) => colors[context.dataset.data[context.dataIndex].from]
